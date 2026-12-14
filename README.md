@@ -1,6 +1,41 @@
-# RANEPARTY Pass - production release
+# RANEPARTY Pass
 
-Сервис именных QR-билетов для RANEPARTY: ручная выдача, Telegram-покупки с ручным подтверждением чека, QR-проверка обычной камерой телефона, роли сотрудников, журнал действий, PNG/PDF-билеты.
+Продажа именных QR-билетов в Telegram и контроль входа: бот принимает чек, администратор подтверждает его в веб-панели, контролёр гасит билет с телефона. Использован на реальном мероприятии, продано 110 билетов. Разработал один. [Разбор проекта](https://alexashin.com/projects/tickets-and-entry/).
+
+Стек: Python 3.12, FastAPI, aiogram 3, SQLAlchemy 2, Alembic, PostgreSQL, Redis, Docker Compose, Caddy, Tesseract OCR.
+
+## Архитектура
+
+```text
+покупатель -> Telegram-бот (aiogram) --+
+                                       +--> PostgreSQL + файлы чеков
+администратор, контролёр -> Caddy -> FastAPI --+
+                                        бот хранит состояние диалога в Redis
+```
+
+## Решения и компромиссы
+
+- Билет гасится одним `UPDATE ... WHERE status = ACTIVE` с проверкой числа изменённых строк.
+- Повторную выдачу по заявке не дают блокировка строки и `UNIQUE` на `tickets.purchase_id`.
+- OCR и поиск похожих чеков только подсказывают. Банковской проверки платежа нет, решение принимает человек.
+
+## Локальный запуск без домена
+
+Нужны Python 3.12, `tesseract-ocr` с языками `rus` и `eng`, `poppler-utils`. База по умолчанию SQLite.
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+export SESSION_HTTPS_ONLY=false ALLOWED_HOSTS=localhost,127.0.0.1
+export OWNER_USERNAME=owner OWNER_PASSWORD=local-dev-password
+python scripts/migrate.py
+uvicorn app.main:app --port 8000
+python -m pytest -q
+```
+
+## Ограничения
+
+14 тестов, без CI и нагрузочных проверок; параллельный доступ тестами на PostgreSQL не проверен. Один экземпляр сервера, офлайн-прохода нет. Билет по ссылке предъявительский: кто первый открыл и прошёл, тот и прошёл.
 
 ## Что входит
 
