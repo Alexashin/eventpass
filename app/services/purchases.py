@@ -11,7 +11,9 @@ class PurchaseAlreadyProcessed(Exception):
 
 
 def approve_purchase(db: Session, purchase_id: int, actor: User | None = None, actor_label: str | None = None) -> tuple[Purchase, Ticket]:
-    purchase = db.query(Purchase).filter(Purchase.id == purchase_id).with_for_update().first()
+    # The row lock alone does not refresh an already-loaded ORM object.
+    # Re-read its committed status after waiting for a competing transaction.
+    purchase = db.query(Purchase).filter(Purchase.id == purchase_id).populate_existing().with_for_update().first()
     if not purchase:
         raise LookupError("purchase not found")
     if purchase.status != PurchaseStatus.PENDING:
@@ -45,7 +47,9 @@ def approve_purchase(db: Session, purchase_id: int, actor: User | None = None, a
 
 
 def reject_purchase(db: Session, purchase_id: int, actor: User | None = None, actor_label: str | None = None) -> Purchase:
-    purchase = db.query(Purchase).filter(Purchase.id == purchase_id).with_for_update().first()
+    # The row lock alone does not refresh an already-loaded ORM object.
+    # Re-read its committed status after waiting for a competing transaction.
+    purchase = db.query(Purchase).filter(Purchase.id == purchase_id).populate_existing().with_for_update().first()
     if not purchase:
         raise LookupError("purchase not found")
     if purchase.status != PurchaseStatus.PENDING:

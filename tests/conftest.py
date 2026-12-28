@@ -1,6 +1,13 @@
 import os
 import re
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+# Each pytest process owns its SQLite database and receipts (no shared /tmp path).
+_test_directory = TemporaryDirectory(prefix="eventpass-tests-")
+_test_path = Path(_test_directory.name)
+_receipts = _test_path / "receipts"
+_receipts.mkdir()
 
 os.environ.update(
     {
@@ -8,7 +15,7 @@ os.environ.update(
         "APP_SECRET": "test-secret-that-is-long-enough-for-tests-123456789",
         "PUBLIC_BASE_URL": "http://testserver",
         "ALLOWED_HOSTS": "testserver,localhost,127.0.0.1",
-        "DATABASE_URL": "sqlite:////tmp/raneparty_pytest.db",
+        "DATABASE_URL": f"sqlite:///{(_test_path / 'eventpass.db').as_posix()}",
         "OWNER_USERNAME": "owner",
         "OWNER_PASSWORD": "test-owner-password",
         "SESSION_HTTPS_ONLY": "false",
@@ -16,19 +23,22 @@ os.environ.update(
         "TELEGRAM_BOT_TOKEN": "",
         "TELEGRAM_ADMIN_IDS": "",
         "REDIS_URL": "",
-        "RECEIPT_DIR": "/tmp/raneparty_receipts_test",
+        "RECEIPT_DIR": str(_receipts),
         "EVENT_AGE": "17+",
     }
 )
-
-Path("/tmp/raneparty_pytest.db").unlink(missing_ok=True)
-Path("/tmp/raneparty_receipts_test").mkdir(parents=True, exist_ok=True)
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.db import Base, engine
 from app.main import app
+
+
+@pytest.fixture(scope="session", autouse=True)
+def close_test_engine():
+    yield
+    engine.dispose()
 
 
 @pytest.fixture(autouse=True)
