@@ -26,16 +26,29 @@
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
+export ENVIRONMENT=development APP_SECRET=local-only-development-secret
 export SESSION_HTTPS_ONLY=false ALLOWED_HOSTS=localhost,127.0.0.1
+export PUBLIC_BASE_URL=http://localhost:8000 DATABASE_URL=sqlite:///./eventpass-local.db
 export OWNER_USERNAME=owner OWNER_PASSWORD=local-dev-password
+export TELEGRAM_BOT_TOKEN="" TELEGRAM_ADMIN_IDS="" REDIS_URL=""
 python scripts/migrate.py
-uvicorn app.main:app --port 8000
-python -m pytest -q
+uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
+
+## Проверка backend на PostgreSQL
+
+19 тестов: 14 обычных тестов и 5 интеграционных на PostgreSQL. В интеграционных тестах схема создаётся миграцией Alembic, а каждый участник гонки получает отдельное соединение с БД:
+
+- 8 одновременных попыток погасить один билет: ровно один проход и одна запись аудита;
+- 8 одновременных подтверждений одной заявки: один билет и одна запись о подтверждении;
+- конкурирующие подтверждение/подтверждение и подтверждение/отказ при заранее загруженной заявке: ровно одно решение. Тест обнаружил устаревшее состояние в identity map SQLAlchemy; статус перечитывается после блокировки строки;
+- ограничение UNIQUE в самой БД не допускает второй билет с той же заявкой, даже если обойти сервисную проверку.
+
+Локальный прогон: 19/19 (14 обычных тестов на SQLite и 5 на реальной PostgreSQL 16.16). Workflow GitHub Actions настроен на запуск обеих групп в отдельном окружении на pull request и push в main. Локальный повтор — в разделе [Тесты](#8-тесты).
 
 ## Ограничения
 
-14 тестов, без CI и нагрузочных проверок; параллельный доступ тестами на PostgreSQL не проверен. Один экземпляр сервера, офлайн-прохода нет. Билет по ссылке предъявительский: кто первый открыл и прошёл, тот и прошёл.
+Это целевые проверки конкурентных транзакций, а не нагрузочный тест и не оценка пропускной способности. Один экземпляр сервера, офлайн-прохода нет. Билет по ссылке предъявительский: кто первый открыл и прошёл, тот и прошёл.
 
 ## Что входит
 
@@ -204,12 +217,24 @@ docker compose logs --since=30m app bot
 
 ## 8. Тесты
 
-Локально:
+Обычные тесты, без запуска внешней базы (у каждого процесса pytest отдельная временная SQLite и каталог чеков):
 
 ```bash
 python -m pip install -r requirements-dev.txt
-python -m pytest -q
+python -m pytest -m "not postgres" --strict-markers
 ```
+
+Для полной проверки поднимите только временную PostgreSQL 16, не production-стек:
+
+```bash
+docker compose -p eventpass-test -f docker-compose.test.yml up -d --wait
+export EVENTPASS_TEST_POSTGRES_URL=postgresql+psycopg2://eventpass_test:local-test-only@127.0.0.1:55432/eventpass_test
+export EVENTPASS_REQUIRE_POSTGRES=1
+python -m pytest --strict-markers
+docker compose -p eventpass-test -f docker-compose.test.yml down
+```
+
+Контейнер слушает только loopback и хранит тестовые данные в tmpfs. Можно использовать уже запущенную отдельную локальную БД с именем eventpass_test и ролью, имеющей право создавать схемы. Интеграционные тесты используют только EVENTPASS_TEST_POSTGRES_URL (не DATABASE_URL), ограничивают адрес локальным соединением и создают отдельную случайно именованную схему для каждого теста, удаляя только её. Без этой переменной PostgreSQL-тесты пропускаются; EVENTPASS_REQUIRE_POSTGRES=1 превращает отсутствие конфигурации в ошибку, как в CI.
 
 Проверяются, в частности:
 
